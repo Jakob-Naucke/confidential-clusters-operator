@@ -10,6 +10,7 @@ Environment variables from the [upstream tests](https://github.com/trusted-execu
 Additionally,
 - on Azure, `$AZURE_RESOURCE_ID` should be a bootable image with trustee-attester, formatted `/resourcegroups/…/images/…/versions/…`
 - `$BOOTC_IMAGE` should be set to a reference to a bootc image built from the same image as the bootable image to prevent updates. This reference should be specified with a hash, not a tag, e.g. `quay.io/…/…@sha256:…`.
+- the offline-node TLS test requires `az` logged in with permission to stop and start Azure VMs in the cluster's resource group.
 
 ## Usage
 

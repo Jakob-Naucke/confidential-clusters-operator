@@ -2,10 +2,10 @@
 //
 // SPDX-License-Identifier: MIT
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use confidential_cluster_operator_test_lib::*;
 use ignition_config::v3_6::{Config, Resource as IgnitionResource};
-use k8s_openapi::api::core::v1::{Node, ObjectReference, Secret};
+use k8s_openapi::api::core::v1::{Node, NodeCondition, ObjectReference, Secret};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::Condition;
 use k8s_openapi::{ByteString, api::apps::v1::Deployment};
 use kube::api::{ListParams, ObjectMeta, Patch};
@@ -14,12 +14,12 @@ use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 use tokio::{process::Command, time::timeout};
 
-use trusted_cluster_operator_lib::reference_values::*;
-use trusted_cluster_operator_lib::{ApprovedImage, endpoints::*, get_env};
+use trusted_cluster_operator_lib::{ApprovedImage, deployment_rollout_complete, get_env};
+use trusted_cluster_operator_lib::{MACHINE_NODE_LABEL, MANAGED_TRUSTEE_TLS, TLS_REVISION};
+use trusted_cluster_operator_lib::{certificates::Certificate, endpoints::*, reference_values::*};
 use trusted_cluster_operator_test_utils::k8s_platform::get_cluster_url;
-use trusted_cluster_operator_test_utils::tls::get_encoded_root_pem;
 use trusted_cluster_operator_test_utils::virt::{NodeBackend, sh_exec};
-use trusted_cluster_operator_test_utils::*;
+use trusted_cluster_operator_test_utils::{tls::*, *};
 
 const MAPI_NS: &str = "openshift-machine-api";
 const MAPI_ROLE: &str = "machineconfiguration.openshift.io/role";
@@ -276,6 +276,8 @@ fn adapt_machineset(
     let node_label = format!("{NODE_ROLE_PREFIX}{machineset_name}");
     mset_template_spec_labels.insert(node_label, String::new());
 
+    mset_template_spec_labels.insert(MACHINE_NODE_LABEL.to_string(), String::new());
+
     let mset_spec = mset_template.spec.get_or_insert_default();
     let raw_mset_provider_spec = mset_spec.provider_spec.get_or_insert_default();
     let mset_provider_spec = raw_mset_provider_spec.value.get_or_insert_default();
@@ -497,6 +499,184 @@ named_test!(
         scale_ctx.has_replicas(0, scaled_duration(60)).await?;
         let _ = scale_ctx.launch_node().await?;
 
+        scale_ctx.cleanup().await
+    }
+);
+
+fn serving_certificate(secret: &Secret) -> Option<&ByteString> {
+    let secret = secret.data.as_ref()?;
+    secret.get("tls.crt").filter(|cert| !cert.0.is_empty())
+}
+
+fn trustee_tls_revision(deployment: &Deployment) -> Option<&str> {
+    let metadata = deployment.spec.as_ref()?.template.metadata.as_ref()?;
+    let revision = metadata.annotations.as_ref()?.get(TLS_REVISION)?;
+    Some(revision.as_str())
+}
+
+fn trustee_tls_secret(deployment: &Deployment) -> Option<&str> {
+    let pod = deployment.spec.as_ref()?.template.spec.as_ref()?;
+    let kbs = pod
+        .containers
+        .iter()
+        .find(|container| container.name == "kbs")?;
+    let mounts = kbs.volume_mounts.as_ref()?;
+    let mount = mounts.iter().find(|mount| mount.mount_path == "/etc/tls")?;
+    let volumes = pod.volumes.as_ref()?;
+    let volume = volumes.iter().find(|volume| volume.name == mount.name)?;
+    volume.secret.as_ref()?.secret_name.as_deref()
+}
+
+async fn renew_trustee_certificate(test_ctx: &TestContext) -> Result<()> {
+    let client = test_ctx.client();
+    let ns = test_ctx.namespace();
+    let certs: Api<Certificate> = Api::namespaced(client.clone(), ns);
+    let secrets: Api<Secret> = Api::namespaced(client.clone(), ns);
+    let source = certs.get(TRUSTEE_CERT).await?.spec.secret_name;
+    let original = secrets.get(&source).await?;
+    let original_cert = serving_certificate(&original).context("Trustee Secret has no tls.crt")?;
+    let deployments: Api<Deployment> = Api::namespaced(client.clone(), ns);
+    let initial = deployments.get(TRUSTEE_DEPLOYMENT).await?;
+    let original_revision =
+        trustee_tls_revision(&initial).context("Trustee Deployment has no initial TLS revision")?;
+
+    test_ctx.info("Renewing the Trustee serving certificate");
+    renew_certificate(client, ns, TRUSTEE_CERT).await?;
+    let done = await_condition(secrets.clone(), &source, |secret: Option<&Secret>| {
+        let cert = secret.and_then(serving_certificate);
+        cert.is_some_and(|cert| cert != original_cert)
+    });
+    let ctx = "Waiting for the Trustee certificate to renew";
+    let rotated = timeout(scaled_duration(120), done).await.context(ctx)??;
+    let renewed_cert_result = rotated.as_ref().and_then(serving_certificate);
+    let renewed_cert = renewed_cert_result.context("Renewed Trustee Secret has no tls.crt")?;
+
+    let rolled_out = |deployment: Option<&Deployment>| {
+        deployment.is_some_and(|deployment| {
+            trustee_tls_revision(deployment).is_some_and(|revision| revision != original_revision)
+                && trustee_tls_secret(deployment) == Some(MANAGED_TRUSTEE_TLS)
+                && deployment_rollout_complete(deployment)
+        })
+    };
+    let done = await_condition(deployments, TRUSTEE_DEPLOYMENT, rolled_out);
+    let ctx = "Waiting for Trustee to roll out the renewed certificate";
+    timeout(scaled_duration(300), done).await.context(ctx)??;
+    let serving = secrets.get(MANAGED_TRUSTEE_TLS).await?;
+    ensure!(
+        serving_certificate(&serving) == Some(renewed_cert),
+        "Trustee's mounted Secret does not contain the renewed certificate"
+    );
+    Ok(())
+}
+
+fn node_boot_id(node: &Node) -> Option<&str> {
+    let id = &node.status.as_ref()?.node_info.as_ref()?.boot_id;
+    (!id.is_empty()).then_some(id.as_str())
+}
+
+fn node_ready_status(node: &Node) -> Option<&str> {
+    let conditions = node.status.as_ref()?.conditions.as_ref()?;
+    let is_ready = |c: &&NodeCondition| c.type_ == "Ready";
+    conditions.iter().find(is_ready).map(|c| c.status.as_str())
+}
+
+async fn wait_for_node_boot(test_ctx: &TestContext, node: &Node) -> Result<()> {
+    let node_name = node.name_any();
+    let boot_id = node_boot_id(node).with_context(|| format!("Node {node_name} has no boot ID"))?;
+    let nodes: Api<Node> = Api::all(test_ctx.client().clone());
+    let ready = await_condition(nodes, &node_name, |current: Option<&Node>| {
+        current.is_some_and(|current| {
+            current.metadata.uid == node.metadata.uid
+                && node_boot_id(current).is_some_and(|id| id != boot_id)
+                && node_ready_status(current) == Some("True")
+        })
+    });
+    let ctx = format!("Waiting for node {node_name} to reboot and become Ready");
+    timeout(scaled_duration(900), ready).await.context(ctx)??;
+    test_ctx.info(format!("Node {node_name} is Ready after reboot"));
+    Ok(())
+}
+
+named_test!(
+    async fn test_tls_update() -> anyhow::Result<()> {
+        let test_ctx = setup!().await?;
+        let scale_ctx = ScaleContext::new(test_ctx).await?;
+        let original_node = scale_ctx.launch_node().await?;
+        let node_name = original_node.name_any();
+        let test_ctx = &scale_ctx.test_ctx;
+
+        renew_trustee_certificate(test_ctx).await?;
+
+        let nodes: Api<Node> = Api::all(test_ctx.client().clone());
+        let node = nodes.get(&node_name).await?;
+        ensure!(
+            node.metadata.uid == original_node.metadata.uid,
+            "Node {node_name} was replaced during certificate rotation"
+        );
+        test_ctx.info(format!(
+            "Rebooting node {node_name} after the Trustee certificate rollout"
+        ));
+        // Give the debug command time to exit before the host goes down.
+        let backend = OpenShiftNode { node_name };
+        let reboot = backend.ssh_exec("systemd-run --on-active=10s systemctl reboot");
+        let ctx = format!("Waiting to schedule reboot on node {}", backend.node_name);
+        timeout(scaled_duration(120), reboot).await.context(ctx)??;
+        wait_for_node_boot(test_ctx, &node).await?;
+        scale_ctx.cleanup().await
+    }
+);
+
+async fn azure_cli(args: &[&str]) -> Result<()> {
+    let mut command = Command::new("az");
+    let no_output = ["--output", "none"];
+    command.args(args).args(no_output).kill_on_drop(true);
+    let output = timeout(scaled_duration(300), command.output())
+        .await
+        .with_context(|| format!("Timed out running az {}", args.join(" ")))??;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let ctx = format!("az {} failed: {}", args.join(" "), stderr.trim());
+    ensure!(output.status.success(), ctx);
+    Ok(())
+}
+
+named_test!(
+    async fn test_tls_update_node_unavailable() -> anyhow::Result<()> {
+        let ctx = "Log in to Azure CLI before running the offline-node TLS test";
+        azure_cli(&["account", "show"]).await.context(ctx)?;
+        let test_ctx = setup!().await?;
+        let scale_ctx = ScaleContext::new(test_ctx).await?;
+        let node = scale_ctx.launch_node().await?;
+        let node_name = node.name_any();
+        let test_ctx = &scale_ctx.test_ctx;
+
+        let chk = node_ready_status(&node) == Some("True") && node_boot_id(&node).is_some();
+        let ctx = format!("Node {node_name} must be Ready and have a boot ID before power-off");
+        ensure!(chk, ctx);
+
+        let node_spec = node.spec.as_ref();
+        let vm_id = node_spec
+            .and_then(|spec| spec.provider_id.as_deref())
+            .and_then(|id| id.strip_prefix("azure://"))
+            .filter(|id| id.starts_with("/subscriptions/"))
+            .with_context(|| format!("Node {node_name} has no Azure VM resource ID"))?;
+
+        test_ctx.info(format!("Stopping Azure VM for node {node_name}"));
+        azure_cli(&["vm", "stop", "--ids", vm_id]).await?;
+        let nodes: Api<Node> = Api::all(test_ctx.client().clone());
+        let unavail = |n: Option<&Node>| n.is_some_and(|n| node_ready_status(n) == Some("Unknown"));
+        let stopped = await_condition(nodes.clone(), &node_name, unavail);
+        let ctx = format!("Waiting for node {node_name} to become unavailable");
+        let result = timeout(scaled_duration(300), stopped).await;
+        result.context(ctx)??;
+
+        renew_trustee_certificate(test_ctx).await?;
+        let current = nodes.get(&node_name).await?;
+        let ctx = format!("Node {node_name} did not stay unavailable during certificate rotation");
+        ensure!(unavail(Some(&current)), ctx);
+
+        test_ctx.info(format!("Starting Azure VM for node {node_name}"));
+        azure_cli(&["vm", "start", "--ids", vm_id]).await?;
+        wait_for_node_boot(test_ctx, &node).await?;
         scale_ctx.cleanup().await
     }
 );
