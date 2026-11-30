@@ -3,10 +3,19 @@
   "extends": [
     "schedule:weekly"
   ],
-  "lockFileMaintenance": {
-    "extends": [
-      "schedule:weekly"
-    ]
+  "rpm-lockfile": {
+    "lockFileMaintenance": {
+      "extends": ["schedule:weekly"],
+      "branchTopic": "rpm-lock-file-maintenance"
+    }
+  },
+  "cargo": {
+    "lockFileMaintenance": {
+      "extends": ["schedule:weekly"]
+    },
+    "vulnerabilityAlerts": {
+      "extends": ["schedule:weekly"]
+    }
   },
   "rebaseWhen": "conflicted",
   "ignorePaths": [
