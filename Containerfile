@@ -103,7 +103,7 @@ COPY --from=builder /output/operator /usr/bin
 # Red Hat labels
 LABEL vendor="Red Hat, Inc." \
       name="confidential-clusters-beta/confidential-cluster-rhel9-operator" \
-      cpe="cpe:/a:redhat:confidential_cluster_operator:4.21::el9" \
+      cpe="cpe:/a:redhat:confidential_cluster_operator:0.2::el9" \
       version="${VERSION}" \
       release="1" \
       description="confidential cluster operator - manages confidential computing resources on OpenShift" \
@@ -122,7 +122,7 @@ COPY --from=builder /output/attestation-key-register /usr/bin
 
 LABEL vendor="Red Hat, Inc." \
       name="confidential-clusters-beta/attestation-key-register-rhel9" \
-      cpe="cpe:/a:redhat:confidential_cluster_operator:4.21::el9" \
+      cpe="cpe:/a:redhat:confidential_cluster_operator:0.2::el9" \
       version="${VERSION}" \
       release="1" \
       description="Attestation key registration tool for confidential cluster operator" \
@@ -142,7 +142,7 @@ COPY --from=builder /output/register-server /usr/bin
 
 LABEL vendor="Red Hat, Inc." \
       name="confidential-clusters-beta/registration-server-rhel9" \
-      cpe="cpe:/a:redhat:confidential_cluster_operator:4.21::el9" \
+      cpe="cpe:/a:redhat:confidential_cluster_operator:0.2::el9" \
       version="${VERSION}" \
       release="1" \
       description="Registration server for confidential cluster operator" \
@@ -173,7 +173,7 @@ COPY --from=compute-pcrs-data /output/reference-values /reference-values
 
 LABEL vendor="Red Hat, Inc." \
       name="confidential-clusters-beta/compute-pcrs-rhel9" \
-      cpe="cpe:/a:redhat:confidential_cluster_operator:4.21::el9" \
+      cpe="cpe:/a:redhat:confidential_cluster_operator:0.2::el9" \
       version="${VERSION}" \
       release="1" \
       description="PCR computation tool for confidential cluster operator" \
