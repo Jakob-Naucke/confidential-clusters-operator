@@ -9,10 +9,10 @@ set -euo pipefail
 # When component builds complete, Konflux will send PRs to update these digests
 # IMPORTANT: Must use @sha256: format, NOT tags - Konflux only updates digest references
 
-export OPERATOR_IMAGE="registry.stage.redhat.io/confidential-clusters-beta/confidential-cluster-rhel9-operator@sha256:fc049d97091176e29f35a62e7ef2ce5d4fc38260ba090921cc3c18569207175c"
-export COMPUTE_PCRS_IMAGE="registry.stage.redhat.io/confidential-clusters-beta/compute-pcrs-rhel9@sha256:cc994d1723194d34f79ba17c592e8790febef3bb6fe96f6a250de9adae7a1b9a"
-export REG_SERVER_IMAGE="registry.stage.redhat.io/confidential-clusters-beta/registration-server-rhel9@sha256:00bb0397eb6664b84c381fb3bf42efbcee20fd20ba041cc352c7c33bc4c7f921"
-export ATTESTATION_KEY_REGISTER_IMAGE="registry.stage.redhat.io/confidential-clusters-beta/attestation-key-register-rhel9@sha256:0b7782ac9e2f8b9a66b2cd17baf957dcf1389b9bd3549720586d040ccb5be1b1"
+export OPERATOR_IMAGE="registry.stage.redhat.io/confidential-clusters-beta/confidential-cluster-rhel9-operator@sha256:c5bfeb1cad04dc9e9718a6645ec59192fd913ef082f066abb09169036917e0b8"
+export COMPUTE_PCRS_IMAGE="registry.stage.redhat.io/confidential-clusters-beta/compute-pcrs-rhel9@sha256:3b87a6a95c12dd7bf164490736d26c5d9411a9ae2fca84a03efc9b8f7418bcf1"
+export REG_SERVER_IMAGE="registry.stage.redhat.io/confidential-clusters-beta/registration-server-rhel9@sha256:1f12f277b81353ee7558bcfba42c82870d1a08174cca27ff8c22216d5c7266b8"
+export ATTESTATION_KEY_REGISTER_IMAGE="registry.stage.redhat.io/confidential-clusters-beta/attestation-key-register-rhel9@sha256:94578954e6e55d8531d3db6667fe4334f5011b2d4ace63ba87d29ea2d89be56b"
 export TRUSTEE_IMAGE="registry.redhat.io/build-of-trustee/trustee-rhel9@sha256:badc4d357d15c495d695fd84736ebdffdad4b9fb3ec89c40c9b47a1c2b3a9d41"
 
 # These are passed in from the Containerfile build args
