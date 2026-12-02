@@ -3,10 +3,19 @@
   "extends": [
     "schedule:weekly"
   ],
-  "lockFileMaintenance": {
-    "extends": [
-      "schedule:weekly"
-    ]
+  "rpm-lockfile": {
+    "lockFileMaintenance": {
+      "extends": ["schedule:weekly"],
+      "branchTopic": "rpm-lock-file-maintenance"
+    }
+  },
+  "cargo": {
+    "lockFileMaintenance": {
+      "extends": ["schedule:weekly"]
+    },
+    "vulnerabilityAlerts": {
+      "extends": ["schedule:weekly"]
+    }
   },
   "rebaseWhen": "conflicted",
   "ignorePaths": [
@@ -23,12 +32,11 @@
       "constraintsFiltering": "strict"
     },
     {
-      "description": "Only propose Cargo dependency updates compatible with Rust 1.92",
+      "description": "Hold hyper-openssl below 0.10.3 until the tests use Rust 1.95",
       "matchManagers": ["cargo"],
-      "constraintsFiltering": "strict",
-      "constraints": {
-        "rust": "1.92"
-      }
+      "matchPackageNames": ["hyper-openssl"],
+      "matchFileNames": ["tests/lib/Cargo.toml"],
+      "allowedVersions": "<0.10.3"
     },
     {
       "description": "constraintsFiltering cannot see digests, so updates to untagged Go modules can require a newer Go than go.mod declares, regardless of whether the module is direct or indirect",
