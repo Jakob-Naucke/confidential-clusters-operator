@@ -32,7 +32,7 @@ concurrency:
 
 jobs:
   check-versions:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Check out repository and operator
         uses: actions/checkout@v7
