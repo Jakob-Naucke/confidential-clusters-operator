@@ -14,7 +14,7 @@ use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 use tokio::{process::Command, time::timeout};
 use trusted_cluster_operator_lib::reference_values::*;
-use trusted_cluster_operator_lib::{ApprovedImage, endpoints::*};
+use trusted_cluster_operator_lib::{ApprovedImage, endpoints::*, get_env};
 use trusted_cluster_operator_test_utils::virt::{NodeBackend, sh_exec};
 use trusted_cluster_operator_test_utils::*;
 
