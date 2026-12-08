@@ -9,13 +9,17 @@
       "branchTopic": "rpm-lock-file-maintenance"
     }
   },
-  "cargo": {
-    "lockFileMaintenance": {
-      "extends": ["schedule:weekly"]
-    },
-    "vulnerabilityAlerts": {
-      "extends": ["schedule:weekly"]
-    }
+  "vulnerabilityAlerts": {
+    "packageRules": [
+      {
+        "description": "Keep updates for the tests weekly, even for security fixes",
+          "matchManagers": ["gomod", "cargo"],
+        "matchFileNames": ["tests/**"],
+        "force": {
+          "extends": ["schedule:weekly"]
+        }
+      }
+    ]
   },
   "rebaseWhen": "conflicted",
   "ignorePaths": [
