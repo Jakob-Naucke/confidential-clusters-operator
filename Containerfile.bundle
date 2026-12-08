@@ -37,7 +37,7 @@ COPY --chown=1001:1001 . .
 
 # Place the compiled tool where the upstream Makefile's existence guard expects it.
 RUN mkdir -p operator/bin && \
-    cp /usr/bin/controller-gen operator/bin/controller-gen-v0.20.1
+    cp /usr/bin/controller-gen operator/bin/controller-gen-v0.21.0
 
 # Note: We use upstream's CSV and metadata templates as-is
 # All downstream customizations are applied by bundle/customize-bundle.sh after generation

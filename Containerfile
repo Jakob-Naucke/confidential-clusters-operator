@@ -53,17 +53,17 @@ RUN sed -i 's/members = .*/members = ["lib", "operator", "compute-pcrs", "regist
     sed -i '/\[dev-dependencies\]/,$d' register-server/Cargo.toml && \
     sed -i '/trusted-cluster-operator-test-utils/d' lib/Cargo.toml
 
-# Copy controller-gen from the Konflux operator-sdk builder image. The upstream
-# Makefile expects the v0.20.1 filename from go.mod.
+# Copy controller-gen from the Konflux operator-sdk builder image.
+# Use the filename expected by upstream.
 RUN mkdir -p /build/bin
-COPY --from=operator-sdk /bin/controller-gen /build/bin/controller-gen-v0.20.1
+COPY --from=operator-sdk /bin/controller-gen /build/bin/controller-gen-v0.21.0
 
 # Build pinned kopium source using dependencies fetched by Hermeto. Keep kopium's
 # injected .cargo/config.toml with its sources so Cargo uses the vendored crates.
 COPY tools/kopium /build-tools/kopium
 RUN cd /build-tools/kopium && \
     cargo build --release --locked --offline && \
-    cp target/release/kopium /build/bin/kopium-0.23.0
+    cp target/release/kopium /build/bin/kopium-0.24.1
 
 RUN make crds-rs-all-features
 
