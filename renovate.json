@@ -31,6 +31,12 @@
   },
   "packageRules": [
     {
+      "description": "Keep test lock file maintenance weekly",
+      "matchFileNames": ["tests/**"],
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "extends": ["schedule:weekly"]
+    },
+    {
       "description": "Only propose Go dependency updates compatible with this repo's go.mod Go version",
       "matchManagers": ["gomod"],
       "constraintsFiltering": "strict"
