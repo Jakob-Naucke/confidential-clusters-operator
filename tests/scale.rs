@@ -13,8 +13,11 @@ use kube::{Api, core::Expression, runtime::wait::await_condition};
 use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 use tokio::{process::Command, time::timeout};
+
 use trusted_cluster_operator_lib::reference_values::*;
 use trusted_cluster_operator_lib::{ApprovedImage, endpoints::*, get_env};
+use trusted_cluster_operator_test_utils::k8s_platform::get_cluster_url;
+use trusted_cluster_operator_test_utils::tls::get_encoded_root_pem;
 use trusted_cluster_operator_test_utils::virt::{NodeBackend, sh_exec};
 use trusted_cluster_operator_test_utils::*;
 
