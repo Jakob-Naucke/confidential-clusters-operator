@@ -5,11 +5,11 @@
 use anyhow::{Context, Result};
 use confidential_cluster_operator_test_lib::*;
 use ignition_config::v3_6::{Config, Resource as IgnitionResource};
-use k8s_openapi::api::core::v1::{ObjectReference, Secret};
+use k8s_openapi::api::core::v1::{Node, ObjectReference, Secret};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::Condition;
 use k8s_openapi::{ByteString, api::apps::v1::Deployment};
 use kube::api::{ListParams, ObjectMeta, Patch};
-use kube::{Api, core::Expression, runtime::wait::await_condition};
+use kube::{Api, ResourceExt, core::Expression, runtime::wait::await_condition};
 use serde_json::json;
 use std::{collections::BTreeMap, time::Duration};
 use tokio::{process::Command, time::timeout};
@@ -391,6 +391,22 @@ impl ScaleContext {
         Ok(())
     }
 
+    async fn node(&self) -> Result<Node> {
+        let client = self.test_ctx.client();
+        let machineset_name = &self.machineset_name;
+        let machines: Api<Machine> = Api::namespaced(client.clone(), MAPI_NS);
+        let label = format!("{MACHINESET_LABEL}={machineset_name}");
+        let list = machines.list(&ListParams::default().labels(&label)).await?;
+        let ctx = format!("No machines found for MachineSet {machineset_name}");
+        let machine = list.items.first().context(ctx)?;
+        let node_ref = machine.status.as_ref().and_then(|s| s.node_ref.as_ref());
+        let ctx = format!("MachineSet {machineset_name}'s Machine has no node name");
+        let node_name = node_ref.and_then(|n| n.name.as_deref()).context(ctx)?;
+        let nodes: Api<Node> = Api::all(client.clone());
+        let ctx = format!("Getting node {node_name}");
+        nodes.get(node_name).await.context(ctx)
+    }
+
     async fn cleanup(self) -> Result<()> {
         let client = self.test_ctx.client();
         let machineset_name = &self.machineset_name;
@@ -434,17 +450,7 @@ named_test!(
         scale_ctx.scale_machineset(1).await?;
         scale_ctx.has_replicas(1, scaled_duration(900)).await?;
 
-        let machineset_name = &scale_ctx.machineset_name;
-        let machines: Api<Machine> = Api::namespaced(test_ctx.client().clone(), MAPI_NS);
-        let label = format!("{MACHINESET_LABEL}={machineset_name}");
-        let lp = ListParams::default().labels(&label);
-        let machines_list = machines.list(&lp).await?;
-        let ctx = format!("No machines found for MachineSet {machineset_name}");
-        let machine = machines_list.items.first().context(ctx)?;
-        let ctx = format!("nodeRef of machine of {machineset_name} had no name");
-        let machine_status = machine.status.clone().context(ctx.clone())?;
-        let node_ref = machine_status.node_ref.context(ctx.clone())?;
-        let node_name = node_ref.name.context(ctx)?;
+        let node_name = scale_ctx.node().await?.name_any();
 
         let backend = OpenShiftNode {
             node_name: node_name.clone(),
