@@ -392,15 +392,12 @@ impl ScaleContext {
         let client = self.test_ctx.client();
         let machineset_name = &self.machineset_name;
         let secret_name = format!("{machineset_name}-user-data-managed-cocl");
-        let image_name = get_approved_image(&self.mc_name)?;
 
         self.test_ctx.info("Cleaning up");
         let machinesets: Api<MachineSet> = Api::namespaced(client.clone(), MAPI_NS);
         let machineconfigs: Api<MachineConfig> = Api::all(client.clone());
         let mcps: Api<MachineConfigPool> = Api::all(client.clone());
         let secrets: Api<Secret> = Api::namespaced(client.clone(), MAPI_NS);
-        let approvedimages: Api<ApprovedImage> =
-            Api::namespaced(client.clone(), self.test_ctx.namespace());
 
         let dp = Default::default();
         machinesets.delete(machineset_name, &dp).await?;
@@ -421,9 +418,6 @@ impl ScaleContext {
         wait_for_resource_deleted(&secrets, &secret_name, duration).await?;
         self.test_ctx
             .info(format!("Secret {secret_name} has been deleted"));
-        wait_for_resource_deleted(&approvedimages, &image_name, duration).await?;
-        self.test_ctx
-            .info(format!("ApprovedImage {image_name} has been deleted"));
 
         self.test_ctx.cleanup().await
     }
