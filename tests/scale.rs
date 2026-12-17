@@ -407,6 +407,12 @@ impl ScaleContext {
         nodes.get(node_name).await.context(ctx)
     }
 
+    async fn launch_node(&self) -> Result<Node> {
+        self.scale_machineset(1).await?;
+        self.has_replicas(1, scaled_duration(900)).await?;
+        self.node().await
+    }
+
     async fn cleanup(self) -> Result<()> {
         let client = self.test_ctx.client();
         let machineset_name = &self.machineset_name;
@@ -447,10 +453,8 @@ named_test!(
         let test_ctx = setup!().await?;
         let scale_ctx = ScaleContext::new(test_ctx.clone()).await?;
 
-        scale_ctx.scale_machineset(1).await?;
-        scale_ctx.has_replicas(1, scaled_duration(900)).await?;
-
-        let node_name = scale_ctx.node().await?.name_any();
+        let node = scale_ctx.launch_node().await?;
+        let node_name = node.name_any();
 
         let backend = OpenShiftNode {
             node_name: node_name.clone(),
@@ -482,9 +486,7 @@ named_test!(
     async fn test_operator_restart() -> anyhow::Result<()> {
         let test_ctx = setup!().await?;
         let scale_ctx = ScaleContext::new(test_ctx.clone()).await?;
-
-        scale_ctx.scale_machineset(1).await?;
-        scale_ctx.has_replicas(1, scaled_duration(900)).await?;
+        let _ = scale_ctx.launch_node().await?;
 
         test_ctx.info("Restarting trusted-cluster-operator");
         let deployments: Api<Deployment> =
@@ -493,8 +495,7 @@ named_test!(
 
         scale_ctx.scale_machineset(0).await?;
         scale_ctx.has_replicas(0, scaled_duration(60)).await?;
-        scale_ctx.scale_machineset(1).await?;
-        scale_ctx.has_replicas(1, scaled_duration(900)).await?;
+        let _ = scale_ctx.launch_node().await?;
 
         scale_ctx.cleanup().await
     }
